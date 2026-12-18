@@ -281,14 +281,24 @@ Unknown categories are accepted by the model pipeline.
 Invalid requests return HTTP 422.
 
 
-# 10. Tests
+## 10. Automated tests
 
-The project includes pytest and HTTPX as testing dependencies.
+The API includes automated tests using Pytest and HTTPX.
 
-Run the tests with:
+The tests cover:
 
-bash
-python -m pytest -q
+- Health endpoint availability.
+- Successful model predictions.
+- Missing required fields.
+- Invalid geographical coordinates.
+- Unknown categorical values.
+
+Run the tests:
+
+```bash
+python -m pytest -v
+```
+
 
 
 # 11. Dependencies
@@ -311,4 +321,8 @@ bash
 git init
 git add .
 git commit -m "Iteration 1: expose ML1 model with FastAPI"
+git status
+git add .
+git commit -m "Add automated API tests with Pytest"
+git status
 
