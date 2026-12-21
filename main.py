@@ -1,27 +1,59 @@
-from contextlib import asynccontextmanager
-from pathlib import Path
+import os
 
-import joblib
+import mlflow
+import mlflow.sklearn
 import numpy as np
 import pandas as pd
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException, Request
+
 from schemas import CustomerFeatures, PredictionResponse
 
 
-# Model path
-MODEL_PATH = Path(__file__).resolve().parent / "model.joblib"
+# =====================================================
+# 1. MLflow configuration
+# =====================================================
+
+MLFLOW_TRACKING_URI = os.getenv(
+    "MLFLOW_TRACKING_URI",
+    "http://localhost:5000"
+)
+
+MODEL_NAME = os.getenv(
+    "MLFLOW_MODEL_NAME",
+    "DataProphet_RandomForest"
+)
+
+MODEL_ALIAS = os.getenv(
+    "MLFLOW_MODEL_ALIAS",
+    "champion"
+)
 
 
-# Load model at application startup
+# =====================================================
+# 2. Load model from MLflow Registry
+# =====================================================
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if not MODEL_PATH.exists():
-        raise RuntimeError(f"Model file not found: {MODEL_PATH}")
 
-    app.state.model = joblib.load(MODEL_PATH)
+    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
 
-    print("Machine Learning model loaded successfully")
+    model_uri = f"models:/{MODEL_NAME}@{MODEL_ALIAS}"
+
+    print(f"Loading model from MLflow: {model_uri}")
+
+    try:
+        app.state.model = mlflow.sklearn.load_model(model_uri)
+
+        print("Machine Learning model loaded successfully!")
+
+    except Exception as error:
+        raise RuntimeError(
+            f"Unable to load model from MLflow Registry: {error}"
+        ) from error
 
     yield
 
@@ -29,32 +61,48 @@ async def lifespan(app: FastAPI):
     app.state.model = None
 
 
-# Initialize FastAPI
+# =====================================================
+# 3. Initialize FastAPI
+# =====================================================
+
 app = FastAPI(
     title="DataProphet API",
-    description="API for predicting tree planting years using a RandomForestRegressor.",
-    version="1.0.0",
+    description="API for predicting tree planting years using a RandomForestRegressor registered in MLflow.",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
 
-# Health check endpoint
+# =====================================================
+# 4. Health check endpoint
+# =====================================================
+
 @app.get("/health")
 def health_check():
-    return {"status": "ok"}
+
+    return {
+        "status": "ok",
+        "model": MODEL_NAME,
+        "alias": MODEL_ALIAS,
+    }
 
 
-# Prediction endpoint
+# =====================================================
+# 5. Prediction endpoint
+# =====================================================
+
 @app.post("/api/predict", response_model=PredictionResponse)
 def predict(
     features: CustomerFeatures,
     request: Request,
 ):
+
     try:
-        # Retrieve the loaded model
+
+        # Retrieve loaded model
         model = request.app.state.model
 
-        # Convert input data into a DataFrame
+        # Convert input data into DataFrame
         input_data = pd.DataFrame([features.model_dump()])
 
         # Convert missing categorical values to numpy.nan
@@ -67,8 +115,10 @@ def predict(
         ]
 
         for column in categorical_columns:
+
             input_data[column] = input_data[column].where(
-                input_data[column].notna(), np.nan
+                input_data[column].notna(),
+                np.nan
             )
 
         # Generate prediction
@@ -81,6 +131,7 @@ def predict(
         )
 
     except Exception as error:
+
         raise HTTPException(
             status_code=500,
             detail=f"Prediction error: {str(error)}",
