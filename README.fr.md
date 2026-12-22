@@ -513,3 +513,235 @@ Déploiement conteneurisé avec Docker Compose.
 Le modèle n'est plus géré comme un simple fichier .joblib isolé. Il est désormais suivi, versionné et administré à travers un registre centralisé de modèles.
 
 DataProphet — De l'expérimentation Machine Learning au déploiement des modèles.
+
+19. Surveillance de l'API avec Prometheus
+
+DataProphet intègre Prometheus pour surveiller l'activité de l'API et collecter les métriques relatives aux performances de l'application.
+
+L'application FastAPI expose un endpoint dédié à la surveillance :
+
+text
+http://localhost:8000/metrics
+
+Métriques disponibles
+
+L'application expose actuellement les métriques personnalisées suivantes :
+
+Métrique	Type	Description
+dataprophet_predictions_total	Counter	Nombre total de prédictions générées
+dataprophet_prediction_duration_seconds	Histogram	Temps nécessaire à la génération des prédictions
+dataprophet_prediction_errors_total	Counter	Nombre total d'erreurs de prédiction
+
+Les prédictions sont également classées selon quatre périodes :
+
+before_2000
+2000_2010
+2010_2020
+after_2020
+Configuration de Prometheus
+
+Prometheus utilise la configuration suivante :
+
+yaml
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: "dataprophet-api"
+    metrics_path: "/metrics"
+    static_configs:
+      - targets: ["api:8000"]
+
+
+Prometheus collecte les métriques de l'API via le réseau interne Docker.
+
+Accès à Prometheus
+
+Interface Web Prometheus :
+
+text
+http://localhost:9090
+
+
+La cible de l'API doit apparaître sous le nom :
+
+text
+dataprophet-api
+
+
+Une cible fonctionnelle affiche le statut :
+
+text
+UP
+
+Exemples de requêtes PromQL
+
+Nombre total de prédictions :
+
+promql
+dataprophet_predictions_total
+
+
+Nombre de prédictions par minute :
+
+promql
+sum(rate(dataprophet_predictions_total[5m])) * 60
+
+
+Durée moyenne des prédictions :
+
+promql
+rate(dataprophet_prediction_duration_seconds_sum[5m])
+/
+rate(dataprophet_prediction_duration_seconds_count[5m])
+
+
+Nombre total d'erreurs de prédiction :
+
+promql
+dataprophet_prediction_errors_total
+
+
+20. Visualisation des métriques avec Grafana
+
+DataProphet intègre Grafana pour visualiser les métriques applicatives collectées par Prometheus.
+
+Grafana fournit des dashboards permettant de surveiller l'activité de l'API et les performances des prédictions du modèle.
+
+Configuration de Grafana
+
+Grafana est configuré via Docker Compose avec un stockage persistant et des fichiers de provisioning.
+
+Le projet comprend :
+
+text
+grafana/
+├── dashboards/
+│   └── dataprophet-monitoring.json
+└── provisioning/
+    ├── dashboards/
+    │   └── dashboard.yml
+    └── datasources/
+        └── prometheus.yml
+
+
+Prometheus est configuré comme source de données de Grafana.
+
+Accès à Grafana
+
+Interface Web Grafana :
+
+text
+http://localhost:3000
+
+Dashboard
+
+Le dashboard DataProphet Monitoring fournit une vue d'ensemble des éléments suivants :
+
+Nombre total de prédictions générées.
+Activité des prédictions au fil du temps.
+Répartition des prédictions par période de plantation.
+Durée d'exécution des prédictions.
+Erreurs de prédiction.
+
+Le dashboard utilise des requêtes PromQL pour récupérer les métriques depuis Prometheus.
+
+Cette architecture de monitoring permet de suivre le comportement de l'API et l'activité des prédictions.
+
+
+21. Collecte des retours utilisateurs
+
+DataProphet intègre un mécanisme de collecte des retours utilisateurs permettant de soumettre l'année de plantation prédite ainsi que la valeur réelle, lorsqu'elle est disponible.
+
+L'endpoint dédié est :
+
+text
+POST /api/helpdata
+
+Schéma des données
+
+L'API utilise Pydantic pour valider les données reçues.
+
+Champ	Type	Description
+predicted_value	float	Année de plantation prédite
+actual_value	float ou null	Année réelle fournie par l'utilisateur
+comment	string ou null	Commentaire facultatif
+
+Règles de validation :
+
+predicted_value doit être supérieur à zéro.
+actual_value doit être supérieur à zéro lorsqu'il est renseigné.
+Les commentaires vides sont convertis en null.
+Les champs supplémentaires sont rejetés.
+Stockage des retours utilisateurs
+
+Chaque soumission génère un identifiant unique.
+
+Les retours sont enregistrés individuellement dans des fichiers JSON dans le répertoire :
+
+text
+data/feedback/
+
+
+Chaque document JSON contient :
+
+Un identifiant unique (feedback_id).
+Un horodatage UTC (timestamp).
+La valeur prédite (predicted_value).
+La valeur réelle (actual_value).
+Le commentaire de l'utilisateur (comment).
+
+Exemple :
+
+json
+{
+    "feedback_id": "feedback_example",
+    "timestamp": "2026-12-22T16:41:37.578637+00:00",
+    "predicted_value": 1998.5,
+    "actual_value": 1999.0,
+    "comment": "Prediction was very accurate."
+}
+
+
+Le répertoire feedback est monté comme volume Docker de type bind mount, ce qui permet de conserver les fichiers sur la machine hôte.
+
+Ce mécanisme constitue une première étape vers l'analyse de la qualité des prédictions et l'amélioration future du modèle.
+
+22. Tests automatisés et validation
+
+DataProphet utilise Pytest et FastAPI TestClient pour vérifier le bon fonctionnement de l'API.
+
+La suite de tests automatisés couvre les éléments suivants :
+
+Test	Description
+Health endpoint	Vérifie la disponibilité de l'API
+Valid prediction	Vérifie la génération d'une prédiction
+Missing required field	Vérifie la validation des champs obligatoires
+Invalid latitude	Rejette les coordonnées géographiques invalides
+Unknown category	Vérifie la gestion des catégories inconnues
+Metrics endpoint	Vérifie la disponibilité des métriques Prometheus
+Feedback endpoint	Vérifie la soumission des retours utilisateurs
+Exécution des tests
+
+Activer l'environnement virtuel :
+
+bash
+source .venv/bin/activate
+
+
+Exécuter l'ensemble des tests :
+
+bash
+python -m pytest tests/ -v
+
+Derniers résultats de validation
+text
+7 passed, 1 warning
+
+
+Les sept tests automatisés ont été exécutés avec succès.
+
+L'avertissement concerne un alias de compatibilité AnyIO déprécié dans la dépendance Starlette installée. Il n'empêche pas la réussite des tests.
+
+Les tests automatisés permettent de vérifier le fonctionnement des endpoints, la validation des données, l'intégration du monitoring et la collecte des retours utilisateurs.

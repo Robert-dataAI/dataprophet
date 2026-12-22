@@ -14,3 +14,11 @@ __pycache__/
 
 # Operating system
 .DS_Store
+
+*.log
+
+data/feedback/*.json
+
+*.bak *.tmp *~
+
+mlruns/ .mlflow/

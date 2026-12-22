@@ -519,3 +519,233 @@ Containerized deployment using Docker Compose.
 The model is no longer managed as an isolated .joblib file. It is tracked, versioned and managed through a centralized Model Registry.
 
 DataProphet — From Machine Learning experimentation to model deployment.
+
+19. API Monitoring with Prometheus
+
+DataProphet integrates Prometheus to monitor API activity and collect application performance metrics.
+
+The FastAPI application exposes a dedicated monitoring endpoint:
+
+text
+http://localhost:8000/metrics
+
+Available metrics
+
+The application currently exposes the following custom metrics:
+
+Metric	Type	Description
+dataprophet_predictions_total	Counter	Total number of predictions generated
+dataprophet_prediction_duration_seconds	Histogram	Time spent generating predictions
+dataprophet_prediction_errors_total	Counter	Total number of prediction errors
+
+Predictions are also classified into four planting-year periods:
+
+before_2000
+2000_2010
+2010_2020
+after_2020
+Prometheus configuration
+
+Prometheus uses the following configuration:
+
+yaml
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: "dataprophet-api"
+    metrics_path: "/metrics"
+    static_configs:
+      - targets: ["api:8000"]
+
+
+Prometheus collects metrics from the API through the internal Docker network.
+
+Accessing Prometheus
+
+Prometheus Web UI:
+
+text
+http://localhost:9090
+
+
+The API target should appear as:
+
+text
+dataprophet-api
+
+
+A healthy target displays the status:
+
+text
+UP
+
+Example PromQL queries
+
+Total predictions:
+
+promql
+dataprophet_predictions_total
+
+
+Predictions per minute:
+
+promql
+sum(rate(dataprophet_predictions_total[5m])) * 60
+
+
+Average prediction duration:
+
+promql
+rate(dataprophet_prediction_duration_seconds_sum[5m])
+/
+rate(dataprophet_prediction_duration_seconds_count[5m])
+
+
+Total prediction errors:
+
+promql
+dataprophet_prediction_errors_total
+
+20. Monitoring Visualization with Grafana
+
+DataProphet integrates Grafana to visualize application metrics collected by Prometheus.
+
+Grafana provides dashboards for monitoring API activity and model prediction performance.
+
+Grafana configuration
+
+Grafana is configured through Docker Compose with persistent storage and provisioning files.
+
+The project includes:
+
+text
+grafana/
+├── dashboards/
+│   └── dataprophet-monitoring.json
+└── provisioning/
+    ├── dashboards/
+    │   └── dashboard.yml
+    └── datasources/
+        └── prometheus.yml
+
+
+Prometheus is configured as the Grafana data source.
+
+Accessing Grafana
+
+Grafana Web UI:
+
+text
+http://localhost:3000
+
+Dashboard
+
+The DataProphet Monitoring dashboard provides a visual overview of:
+
+Total predictions generated.
+Prediction activity over time.
+Prediction distribution by planting-year period.
+Prediction execution duration.
+Prediction errors.
+
+The dashboard uses PromQL queries to retrieve metrics from Prometheus.
+
+This monitoring architecture provides visibility into API behavior and prediction activity.
+
+21. User Feedback Collection
+
+DataProphet includes a feedback collection mechanism that allows users to submit the predicted planting year together with the actual value, when available.
+
+The feedback endpoint is:
+
+text
+POST /api/helpdata
+
+Input schema
+
+The API validates incoming feedback using Pydantic.
+
+Field	Type	Description
+predicted_value	float	Predicted planting year
+actual_value	float or null	Actual planting year provided by the user
+comment	string or null	Optional user comment
+
+Validation rules:
+
+predicted_value must be greater than zero.
+actual_value must be greater than zero when provided.
+Empty comments are converted to null.
+Unexpected fields are rejected.
+Feedback storage
+
+Each submission generates a unique identifier.
+
+Feedback records are stored as individual JSON files in:
+
+text
+data/feedback/
+
+
+Each JSON document contains:
+
+Unique feedback ID.
+UTC timestamp.
+Predicted value.
+Actual value.
+User comment.
+
+Example:
+
+json
+{
+    "feedback_id": "feedback_example",
+    "timestamp": "2026-12-22T16:41:37.578637+00:00",
+    "predicted_value": 1998.5,
+    "actual_value": 1999.0,
+    "comment": "Prediction was very accurate."
+}
+
+
+The feedback directory is mounted as a Docker bind volume, allowing the files to persist on the host machine.
+
+This mechanism provides a foundation for future prediction quality analysis and model improvement.
+
+22. Automated Testing and Validation
+
+DataProphet uses Pytest and FastAPI TestClient to validate API functionality.
+
+The automated test suite covers the following areas:
+
+Test	Description
+Health endpoint	Checks API availability
+Valid prediction	Verifies successful predictions
+Missing required field	Checks input validation
+Invalid latitude	Rejects invalid geographical coordinates
+Unknown category	Verifies handling of unknown categorical values
+Metrics endpoint	Checks Prometheus metrics availability
+Feedback endpoint	Validates feedback submission
+Running the tests
+
+Activate the virtual environment:
+
+bash
+source .venv/bin/activate
+
+
+Execute the complete test suite:
+
+bash
+python -m pytest tests/ -v
+
+Latest validation results
+text
+7 passed, 1 warning
+
+
+All seven automated tests passed successfully.
+
+The warning concerns a deprecated AnyIO compatibility alias in the installed Starlette dependency. It does not prevent the tests from passing.
+
+Automated testing helps ensure that the API endpoints, input validation, monitoring integration and feedback collection behave as expected.
